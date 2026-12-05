@@ -1,6 +1,6 @@
 # Handoff: HeyClicky Notch Overlay, Shrink Animation & Focus Detection Fix
 
-**Date:** Nov 10, 2026 · **Repository:** [`kareemzein/Handy`](https://github.com/kareemzein/Handy) · **Branch:** `main` (commit `2126bf78`)  
+**Date:** Nov 10, 2026 · **Repository:** [`kareemzein/Handy`](https://github.com/kareemzein/Handy) · **Branch:** `main` (commit `0b754d34`)  
 **Installed Target:** `/Applications/Handy.app`  
 **Local Repository Path:** `/Users/kareemzein/Documents/Claude Personal/Handy`  
 **Active Workspace Symlink:** `/Users/kareemzein/Documents/Claude Personal/Random personal Stuff/Handy`  
@@ -28,13 +28,18 @@
   - **Bottom position:** Smoothly shrinks downward into the bottom screen edge (`translateY(100%) scale(0.55)`).
 - Implemented in `src/overlay/RecordingOverlay.css`, `src/overlay/RecordingOverlay.tsx`, and `src-tauri/src/overlay.rs`.
 
-### D. Focus Detection Fix (Antigravity & Claude Desktop)
-- **Root Cause:** Chromium and Electron-based applications (Antigravity, Claude Desktop, VS Code) disable their accessibility trees (`AXUIElement`) until an external screen reader explicitly asks for them. A standard system-wide query (`AXUIElementCreateSystemWide`) returns `kAXErrorCannotComplete` (-25204). Because the original check failed closed, all dictations in Antigravity and Claude were erroneously diverted to the clipboard.
-- **Fix in `src-tauri/src/accessibility_check.rs`:**
-  1. Queries the frontmost application bundle identifier via `NSWorkspace.sharedWorkspace().frontmostApplication()`.
-  2. **Text-First Whitelist:** Apps designed primarily for text input (`com.google.antigravity`, `com.anthropic.claudefordesktop`, `vscode`, `cursor`, terminals) immediately return `true`, ensuring direct keystroke injection (`⌘V`) always executes.
-  3. **System Shell Contexts:** System shell processes (`com.apple.finder`, `com.apple.dock`, `com.apple.windowmanager`, `com.apple.systemuiserver`) inspect if an editable `AXTextField` is active (such as renaming a file). If not, it safely returns `false` to trigger clipboard mode.
-  4. **Fail-Open Default:** For general third-party applications, the check fails open (`true`), preventing legitimate text typing from being blocked.
+### D. Focus Detection Fix (Antigravity, Claude Desktop & Third-Party Apps)
+- **Root Cause:** Chromium and Electron-based applications (Antigravity, Claude Desktop, VS Code) and certain third-party apps (e.g., Muse) either disable their accessibility trees (`AXUIElement`) or return non-standard focus states, causing `AXUIElementCreateSystemWide()` to return `kAXErrorCannotComplete` (-25204) and erroneously divert dictation to the clipboard.
+- **Fix in `src-tauri/src/accessibility_check.rs` (`2126bf78`, `477ad594`, `0b754d34`):**
+  1. Queries the frontmost application bundle identifier via `NSWorkspace.sharedWorkspace().frontmostApplication()` inside an `autoreleasepool` with `CFTypeID` verification.
+  2. **System Shell & Handy Only:** Focus-element inspection is constrained to macOS system shell processes (`com.apple.finder`, `com.apple.dock`, `com.apple.windowmanager`, `com.apple.systemuiserver`) and Handy itself (e.g., checking for an active `AXTextField` when renaming a file). If no text field is active there, it returns `false` to trigger clipboard mode.
+  3. **Immediate Paste for All Other Apps:** All third-party apps (Antigravity, Claude Desktop, IDEs, terminals, Muse, browsers, etc.) immediately return `true`, ensuring direct keystroke injection (`⌘V`) always executes.
+
+### E. Asset Embedding, Activation Policy & Permission Polling (`477ad594`)
+- Enabled `custom-protocol` by default in `src-tauri/Cargo.toml` so release builds embed frontend `dist/` assets automatically.
+- Promoted macOS activation policy to `Regular` before unminimizing, showing, and focusing the main window.
+- Fixed onboarding permission polling on initial mount and auto-completed `ReturningPermissions` once granted.
+- Adjusted overlay notch and copied-card heights (`src-tauri/src/overlay.rs`) to prevent shadow/pill clipping.
 
 ---
 
@@ -95,6 +100,8 @@ open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibil
 ---
 
 ## 4. Key Commits
+- `0b754d34`: `fix: immediately allow pasting in third-party apps like Muse and constrain focus checks to system shell and Handy`
+- `477ad594`: `fix: embed assets with custom-protocol, fix activation policy and permission polling`
 - `2126bf78`: `fix: fail-open focus detection for text-first apps (Antigravity, Claude, IDEs)`
 - `07cd9eb6`: `feat: shrink copied notice back into top notch or bottom edge on dismiss`
 - `0f7a04bb`: `ci: revert to macos-latest (active arm64 image)`
